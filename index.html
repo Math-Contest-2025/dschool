@@ -1,0 +1,454 @@
+<!DOCTYPE html>  
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>School Admin Fee Manager</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<style>
+:root{
+ --primary:#1e40af;
+ --bg:#f4f6fb;
+ --card:#ffffff;
+ --whatsapp:#25D366;
+}
+
+*{box-sizing:border-box}
+
+body{
+ margin:0;
+ font-family:Segoe UI,Arial,sans-serif;
+ background: url('https://via.placeholder.com/1200x800.png?text=Background') no-repeat center center fixed;
+ background-size: cover;
+}
+
+header{
+ background:linear-gradient(135deg,var(--primary),#2563eb);
+ color:#fff;
+ padding:18px;
+ text-align:center;
+ font-size:22px;
+ font-weight:600;
+}
+
+.container{
+ padding:15px;
+ max-width:1200px;
+ margin:auto;
+}
+
+.card{
+ background:var(--card);
+ padding:16px;
+ border-radius:14px;
+ margin-bottom:18px;
+ box-shadow:0 8px 20px rgba(0,0,0,.08);
+ animation:slideUp .4s ease;
+}
+
+@keyframes slideUp{
+ from{transform:translateY(15px);opacity:0}
+ to{transform:translateY(0);opacity:1}
+}
+
+input,select,button{
+ width:100%;
+ padding:10px;
+ margin:6px 0;
+ border-radius:8px;
+ border:1px solid #ddd;
+}
+
+button{
+ background:var(--primary);
+ color:#fff;
+ border:none;
+ cursor:pointer;
+}
+
+button:hover{background:#172554}
+
+.small-btn{
+ padding:6px 10px;
+ font-size:12px;
+}
+
+.whatsapp{
+ background:var(--whatsapp);
+ color:#fff;
+ padding:5px 8px;
+ border-radius:6px;
+ text-decoration:none;
+ font-size:12px;
+}
+
+.student-header{
+ background:#eef2ff;
+ padding:10px;
+ border-radius:8px;
+ display:flex;
+ justify-content:space-between;
+ align-items:center;
+ cursor:pointer;
+ margin-top:10px;
+}
+
+.student-body{
+ display:none;
+ margin-top:10px;
+}
+
+table{
+ width:100%;
+ border-collapse:collapse;
+ font-size:13px;
+}
+
+th,td{
+ border:1px solid #e5e7eb;
+ padding:8px;
+ text-align:center;
+}
+
+th{background:#eef}
+
+.total{
+ background:#eef;
+ font-weight:bold;
+}
+
+.actions button{
+ margin:2px;
+}
+
+.large-balance{
+ color:red;
+ font-weight:bold;
+}
+
+@media(max-width:600px){
+ header{font-size:18px}
+}
+</style>
+</head>
+
+<body>
+
+<header>dSCHOOL School Admin Fee Management System</header>
+
+<div class="container">
+
+<!-- TOTAL SUMMARY -->
+<div class="card" id="summaryCard">
+<h3>Total Balance Summary</h3>
+<p>Total Fees Required: <span id="totalRequired">0</span></p>
+<p>Total Collected: <span id="totalPaid">0</span></p>
+<p>Total Balance Pending: <span id="totalBalance">0</span></p>
+</div>
+
+<!-- SEARCH -->
+<div class="card">
+<h3>Search Student</h3>
+<div style="display:flex; gap:5px;">
+  <input id="searchInput" placeholder="Search by Name or Phone" onkeypress="if(event.key==='Enter'){activeSearch();}">
+  <button onclick="activeSearch()">Search</button>
+</div>
+</div>
+
+<!-- TERM SWITCH -->
+<div class="card">
+<h3>Select Term</h3>
+<select id="termSelect" onchange="switchTerm()">
+<option value="Term 1">Term 1</option>
+<option value="Term 2">Term 2</option>
+<option value="Term 3">Term 3</option>
+</select>
+</div>
+
+<!-- ADD STUDENT -->
+<div class="card">
+<h3>Add / Edit Student</h3>
+
+<input id="studentName" placeholder="Student Name">
+<input id="parentPhone" placeholder="Parent Phone (2547...)">
+<input id="classGrade" placeholder="Class / Grade">
+
+<input id="feeReq" type="number" placeholder="School Fees">
+<input id="busReq" type="number" placeholder="School Bus">
+<input id="roboticsReq" type="number" placeholder="Robotics">
+<input id="smartReq" type="number" placeholder="Smart Class">
+<input id="uniformReq" type="number" placeholder="Uniform">
+
+<button onclick="saveStudent()">Save Student</button>
+</div>
+
+<!-- PAYMENT -->
+<div class="card">
+<h3>Record Payment</h3>
+
+<select id="parentSelect"></select>
+
+<select id="payItem">
+<option value="fee">School Fees</option>
+<option value="bus">School Bus</option>
+<option value="robotics">Robotics</option>
+<option value="smart">Smart Class</option>
+<option value="uniform">Uniform</option>
+</select>
+
+<input id="payAmount" type="number" placeholder="Amount Paid">
+<button onclick="recordPayment()">Record Payment</button>
+</div>
+
+<!-- STUDENTS -->
+<div id="students"></div>
+
+<button onclick="downloadCSV()">Download CSV</button>
+<button onclick="exportPDF()">Export PDF</button>
+
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script>
+let currentTerm = localStorage.getItem("currentTerm") || "Term 1";
+termSelect.value=currentTerm;
+
+let db = JSON.parse(localStorage.getItem("schoolDB")) || {};
+if(!db[currentTerm]) db[currentTerm]=[];
+
+let editId=null;
+
+function saveDB(){
+ localStorage.setItem("schoolDB",JSON.stringify(db));
+ localStorage.setItem("currentTerm",currentTerm);
+ render();
+}
+
+function feeObj(v){return{req:v||0,paid:0};} 
+
+function saveStudent(){
+ if(!studentName.value || !parentPhone.value) return alert("Enter name & phone");
+
+ if(editId){
+  let s=db[currentTerm].find(x=>x.id===editId);
+  Object.assign(s,{
+   name:studentName.value,
+   phone:parentPhone.value,
+   classGrade:classGrade.value
+  });
+  editId=null;
+ }else{
+  db[currentTerm].push({
+   id:Date.now(),
+   name:studentName.value,
+   phone:parentPhone.value,
+   classGrade:classGrade.value,
+   fee:feeObj(+feeReq.value),
+   bus:feeObj(+busReq.value),
+   robotics:feeObj(+roboticsReq.value),
+   smart:feeObj(+smartReq.value),
+   uniform:feeObj(+uniformReq.value)
+  });
+ }
+ document.querySelectorAll("input").forEach(i=>i.value="");
+ saveDB();
+}
+
+function recordPayment(){
+ let s=db[currentTerm].find(x=>x.id==parentSelect.value);
+ if(!s) return alert("Select a student first");
+ s[payItem.value].paid+=+payAmount.value;
+ payAmount.value="";
+ saveDB();
+}
+
+function render(searchTerm=""){
+ parentSelect.innerHTML="";
+ students.innerHTML="";
+ let totalReqSum=0, totalPaidSum=0;
+
+ if(!db[currentTerm]) return;
+
+ searchTerm = searchTerm.toLowerCase();
+
+ db[currentTerm].forEach(s=>{
+  if(searchTerm && !(s.name.toLowerCase().includes(searchTerm) || s.phone.includes(searchTerm))) return;
+
+  parentSelect.innerHTML+=`<option value="${s.id}">${s.name}</option>`;
+
+  let totalReq=0,totalPaid=0;
+  let body="";
+  ["fee","bus","robotics","smart","uniform"].forEach(i=>{
+   let bal=s[i].req-s[i].paid;
+   totalReq+=s[i].req;
+   totalPaid+=s[i].paid;
+   let status = bal === 0 ? "Paid in Full" : (s[i].paid>0 ? "Partial Payment" : "Pending");
+   let balClass = bal>5000 ? "large-balance" : "";
+   body+=`
+   <tr class="${balClass}">
+    <td>${i}</td><td>${s[i].req}</td><td>${s[i].paid}</td><td>${bal}</td>
+    <td>${status}</td>
+   </tr>`;
+  });
+
+  totalReqSum+=totalReq;
+  totalPaidSum+=totalPaid;
+
+  students.innerHTML+=`
+  <div class="card">
+   <div class="student-header" onclick="this.nextElementSibling.style.display=
+   this.nextElementSibling.style.display==='block'?'none':'block'">
+    <b>${s.name} (${s.classGrade || '-'})</b>
+    <div class="actions">
+     <button class="small-btn" onclick="event.stopPropagation();editStudent(${s.id})">Edit</button>
+     <button class="small-btn" onclick="event.stopPropagation();deleteStudent(${s.id})">Delete</button>
+     <button class="small-btn" onclick="event.stopPropagation();printReceipt(${s.id})">Print</button>
+     <button class="small-btn whatsapp" onclick="event.stopPropagation();sendReminder(${s.id})">Send Reminder</button>
+    </div>
+   </div>
+
+   <div class="student-body">
+    <table>
+     <tr><th>Item</th><th>Required</th><th>Paid</th><th>Balance</th><th>Status</th></tr>
+     ${body}
+     <tr class="total">
+      <td>Total</td><td>${totalReq}</td><td>${totalPaid}</td><td>${totalReq-totalPaid}</td><td></td>
+     </tr>
+    </table>
+   </div>
+  </div>`;
+ });
+
+ document.getElementById("totalRequired").textContent = totalReqSum;
+ document.getElementById("totalPaid").textContent = totalPaidSum;
+ document.getElementById("totalBalance").textContent = totalReqSum-totalPaidSum;
+}
+
+// CSV with student totals
+function downloadCSV(){
+ let csv="Term,Student,Class,Item,Required,Paid,Balance,Status,Student Total Required,Student Total Paid,Student Total Balance\n";
+ let grandPaid=0, grandBalance=0;
+
+ Object.keys(db).forEach(t=>{
+  let termAdded=false; 
+  db[t].forEach(s=>{
+   let studentAdded=false;
+   // Calculate student totals
+   let studentTotalReq = 0, studentTotalPaid = 0;
+   ["fee","bus","robotics","smart","uniform"].forEach(i=>{
+    studentTotalReq += s[i].req;
+    studentTotalPaid += s[i].paid;
+   });
+   let studentTotalBal = studentTotalReq - studentTotalPaid;
+
+   ["fee","bus","robotics","smart","uniform"].forEach(i=>{
+    let bal = s[i].req - s[i].paid;
+    let status = bal === 0 ? "Paid in Full" : (s[i].paid>0 ? "Partial Payment" : "Pending");
+    csv+=`${!termAdded ? t : ''},${!studentAdded ? s.name : ''},${s.classGrade || '-'},${i},${s[i].req},${s[i].paid},${bal},${status},${!studentAdded ? studentTotalReq : ''},${!studentAdded ? studentTotalPaid : ''},${!studentAdded ? studentTotalBal : ''}\n`;
+    termAdded=true;
+    studentAdded=true;
+    grandPaid+=s[i].paid;
+    grandBalance+=bal;
+   });
+  });
+ });
+ csv+=`Total,,, , ,${grandPaid},${grandBalance},,,,\n`;
+
+ let a=document.createElement("a");
+ a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));
+ a.download="school_fees.csv";
+ a.click();
+}
+
+function activeSearch(){
+ let term = searchInput.value.trim();
+ render(term);
+}
+
+function editStudent(id){
+ let s=db[currentTerm].find(x=>x.id===id);
+ editId=id;
+ studentName.value=s.name;
+ parentPhone.value=s.phone;
+ classGrade.value = s.classGrade || '';
+}
+
+function deleteStudent(id){
+ if(confirm("Delete this student?")){
+  db[currentTerm]=db[currentTerm].filter(x=>x.id!==id);
+  saveDB();
+ }
+}
+
+function printReceipt(id){
+ let s=db[currentTerm].find(x=>x.id===id);
+ let w=window.open("");
+ let totalReq=0, totalPaid=0;
+ let date = new Date().toLocaleDateString();
+ let adminName = "Admin";
+
+ w.document.write(`<div style="text-align:center;"><img src="https://via.placeholder.com/100x100.png?text=Logo"><h2>dSCHOOL School Receipt</h2></div>`);
+ w.document.write(`<p>Term: ${currentTerm} | Date: ${date} | Received by: ${adminName}</p>`);
+ w.document.write(`<b>Student: ${s.name}</b><br><b>Class: ${s.classGrade || '-'}</b><br><b>Parent Phone: ${s.phone}</b><hr>`);
+ w.document.write(`<table border="1" cellspacing="0" cellpadding="6" style="width:100%;border-collapse:collapse;text-align:center;">
+  <tr style="background:#eef;"><th>Item</th><th>Required</th><th>Paid</th><th>Balance</th><th>Status</th></tr>`);
+ ["fee","bus","robotics","smart","uniform"].forEach(i=>{
+  let bal = s[i].req - s[i].paid;
+  totalReq += s[i].req;
+  totalPaid += s[i].paid;
+  let status = bal === 0 ? "Paid in Full" : (s[i].paid>0 ? "Partial Payment" : "Pending");
+  w.document.write(`<tr>
+   <td>${i}</td><td>${s[i].req}</td><td>${s[i].paid}</td><td>${bal}</td><td>${status}</td>
+  </tr>`);
+ });
+ w.document.write(`<tr style="background:#eef;font-weight:bold;">
+  <td>Total</td><td>${totalReq}</td><td>${totalPaid}</td><td>${totalReq-totalPaid}</td><td></td>
+ </tr>`);
+ w.document.write(`</table><br><p>Thank you for your payment!</p>`);
+ w.print();
+}
+
+// WhatsApp Reminder
+function sendReminder(id){
+ let s = db[currentTerm].find(x => x.id === id);
+ let totalReq = 0, totalPaid = 0;
+ ["fee","bus","robotics","smart","uniform"].forEach(i => {
+   totalReq += s[i].req;
+   totalPaid += s[i].paid;
+ });
+ let totalBalance = totalReq - totalPaid;
+
+ let message = `📌 Reminder for ${s.name} (${s.classGrade || '-'})\n📱 Parent: ${s.phone}\nTotal Required: ${totalReq}\nTotal Paid: ${totalPaid}\n⚠️ Balance: ${totalBalance}`;
+
+ let encodedMessage = encodeURIComponent(message);
+ let whatsappURL = `https://wa.me/${s.phone}?text=${encodedMessage}`;
+ window.open(whatsappURL, "_blank");
+}
+
+function switchTerm(){
+ currentTerm=termSelect.value;
+ if(!db[currentTerm]) db[currentTerm]=[];
+ saveDB();
+}
+
+function exportPDF(){
+ const { jsPDF } = window.jspdf;
+ let doc = new jsPDF();
+ let y = 20;
+ doc.setFontSize(16);
+ doc.text("dSCHOOL School Fees Summary", 105, y, null, null, "center");
+ y+=10;
+ doc.setFontSize(12);
+ Object.keys(db[currentTerm]).forEach(i=>{
+   let s = db[currentTerm][i];
+   doc.text(`Student: ${s.name} | Class: ${s.classGrade || '-'} | Phone: ${s.phone}`, 10, y);
+   y+=6;
+ });
+ doc.save("school_summary.pdf");
+}
+
+render();
+</script>
+
+</body>
+</html>
